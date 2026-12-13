@@ -1,1 +1,145 @@
-const $=id=>document.getElementById(id),STORE="nexus-ai-chats-v03";let chats=JSON.parse(localStorage.getItem(STORE)||"[]"),activeId=null;const makeId=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);function save(){localStorage.setItem(STORE,JSON.stringify(chats));renderHistory()}function current(){return chats.find(c=>c.id===activeId)}function toast(t){const e=$("toast");e.textContent=t;e.classList.add("show");setTimeout(()=>e.classList.remove("show"),2300)}function renderHistory(){const l=$("historyList");l.innerHTML="";[...chats].reverse().forEach(c=>{const b=document.createElement("button");b.className="history-entry";b.textContent=c.title||"Новый диалог";b.onclick=()=>openChat(c.id);l.appendChild(b)})}function addMessage(role,text){const a=$("messages"),r=document.createElement("div");r.className="message "+role;const v=document.createElement("div");v.className="message-avatar";v.textContent=role==="user"?"Я":"N";const b=document.createElement("div");b.className="bubble";b.textContent=text;r.append(v,b);a.appendChild(r);$("chatArea").scrollTop=$("chatArea").scrollHeight}function renderChat(){$("messages").innerHTML="";const c=current();$("welcome").style.display=c&&c.messages.length?"none":"flex";if(c)c.messages.forEach(m=>addMessage(m.role,m.text))}function openChat(id){activeId=id;renderChat();$("sidebar").classList.remove("open")}function newChat(){activeId=null;$("messages").innerHTML="";$("welcome").style.display="flex";$("messageInput").value="";$("sidebar").classList.remove("open")}function send(text){text=text.trim();if(!text)return;if(!current()){const c={id:makeId(),title:text.slice(0,34),messages:[]};chats.push(c);activeId=c.id}const c=current();c.messages.push({role:"user",text});addMessage("user",text);$("welcome").style.display="none";$("messageInput").value="";save();const reply="Я получил твоё сообщение и сохранил его в истории. Сейчас это ранняя версия интерфейса NEXUS AI: настоящее AI-ядро ещё не подключено. Следующий этап — разработать серверную часть и подключить единую модель.";c.messages.push({role:"assistant",text:reply});addMessage("assistant",reply);save()}$("chatForm").addEventListener("submit",e=>{e.preventDefault();send($("messageInput").value)});$("messageInput").addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();$("chatForm").requestSubmit()}});$("newChat").onclick=newChat;$("menuButton").onclick=()=>$("sidebar").classList.toggle("open");$("historyNav").onclick=()=>toast("Твои диалоги находятся слева");$("memoryNav").onclick=()=>toast("Модуль памяти появится на следующем этапе");$("knowledgeNav").onclick=()=>toast("База знаний появится на следующем этапе");$("settingsButton").onclick=()=>toast("Настройки проекта добавим следующим обновлением");document.querySelectorAll(".suggestion").forEach(b=>b.onclick=()=>send(b.dataset.prompt));renderHistory();if(chats.length)openChat(chats[chats.length-1].id);if("serviceWorker"in navigator&&location.protocol.startsWith("http"))window.addEventListener("load",()=>navigator.serviceWorker.register("./sw.js").catch(()=>{}));
+const $=id=>document.getElementById(id);
+const STORE="nexus-ai-chats-v03";
+let chats=[];
+let activeId=null;
+let busy=false;
+
+function readChats(){
+  try {
+    const value=JSON.parse(localStorage.getItem(STORE)||"[]");
+    return Array.isArray(value)?value.filter(c=>c&&typeof c.id==="string"&&Array.isArray(c.messages)):[];
+  } catch { return []; }
+}
+chats=readChats();
+const makeId=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+function save(){
+  try { localStorage.setItem(STORE,JSON.stringify(chats)); renderHistory(); }
+  catch { toast("Не удалось сохранить историю на устройстве."); }
+}
+function current(){return chats.find(c=>c.id===activeId);}
+function toast(message){
+  const e=$("toast");
+  if(!e)return;
+  e.textContent=message;
+  e.classList.add("show");
+  setTimeout(()=>e.classList.remove("show"),2600);
+}
+function renderHistory(){
+  const list=$("historyList");
+  if(!list)return;
+  list.innerHTML="";
+  [...chats].reverse().forEach(chat=>{
+    const button=document.createElement("button");
+    button.className="history-entry";
+    button.textContent=chat.title||"Новый диалог";
+    button.onclick=()=>openChat(chat.id);
+    list.append(button);
+  });
+}
+function addMessage(role,text){
+  const area=$("messages");
+  const row=document.createElement("div");
+  row.className="message "+role;
+  const avatar=document.createElement("div");
+  avatar.className="message-avatar";
+  avatar.textContent=role==="user"?"Я":"N";
+  const bubble=document.createElement("div");
+  bubble.className="bubble";
+  bubble.textContent=text;
+  row.append(avatar,bubble);
+  area.append(row);
+  $("chatArea").scrollTop=$("chatArea").scrollHeight;
+  return row;
+}
+function renderChat(){
+  $("messages").innerHTML="";
+  const chat=current();
+  $("welcome").style.display=chat&&chat.messages.length?"none":"flex";
+  if(chat)chat.messages.forEach(message=>addMessage(message.role,message.text));
+}
+function openChat(id){
+  activeId=id;
+  renderChat();
+  $("sidebar").classList.remove("open");
+}
+function newChat(){
+  activeId=null;
+  $("messages").innerHTML="";
+  $("welcome").style.display="flex";
+  $("messageInput").value="";
+  $("sidebar").classList.remove("open");
+}
+function setBusy(value){
+  busy=value;
+  $("sendButton")?.toggleAttribute("disabled",value);
+  $("messageInput").disabled=value;
+}
+async function send(text){
+  text=text.trim();
+  if(!text||busy)return;
+  if(!current()){
+    const chat={id:makeId(),title:text.slice(0,34),messages:[]};
+    chats.push(chat);
+    activeId=chat.id;
+  }
+  const chat=current();
+  chat.messages.push({role:"user",text});
+  addMessage("user",text);
+  $("welcome").style.display="none";
+  $("messageInput").value="";
+  save();
+  const waiting=addMessage("assistant","NEXUS подключается к AI-ядру…");
+  setBusy(true);
+  try{
+    const messages=chat.messages.slice(-12).map(m=>({
+      role:m.role,
+      content:m.text
+    }));
+    const response=await fetch("/api/chat",{
+      method:"POST",
+      headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({messages})
+    });
+    let data;
+    try{data=await response.json();}
+    catch{throw new Error("Сервер AI пока не опубликован.")}
+    if(!response.ok)throw new Error(data.error||"AI-сервис временно недоступен.");
+    if(typeof data.reply!=="string"||!data.reply.trim())throw new Error("Сервер не вернул ответ.");
+    waiting.querySelector(".bubble").textContent=data.reply;
+    chat.messages.push({role:"assistant",text:data.reply});
+    save();
+  }catch(error){
+    const message=error instanceof TypeError
+      ?"Не удалось связаться с AI-сервером. Интерфейс работает, но серверное ядро ещё нужно развернуть."
+      :error.message;
+    waiting.querySelector(".bubble").textContent=message;
+    waiting.querySelector(".bubble").classList.add("error-message");
+  }finally{
+    setBusy(false);
+    $("messageInput").focus();
+  }
+}
+$("chatForm").addEventListener("submit",event=>{
+  event.preventDefault();
+  send($("messageInput").value);
+});
+$("messageInput").addEventListener("keydown",event=>{
+  if(event.key==="Enter"&&!event.shiftKey){
+    event.preventDefault();
+    $("chatForm").requestSubmit();
+  }
+});
+$("newChat").onclick=newChat;
+$("menuButton").onclick=()=>$("sidebar").classList.toggle("open");
+$("historyNav").onclick=()=>toast("Твои диалоги находятся слева.");
+$("memoryNav").onclick=()=>toast("Модуль памяти хранит заметки локально на этом устройстве.");
+$("knowledgeNav").onclick=()=>toast("База знаний хранит материалы локально на этом устройстве.");
+$("settingsButton").onclick=()=>toast("Настройки и резервное копирование доступны в этом прототипе.");
+document.querySelectorAll(".suggestion").forEach(button=>{
+  button.onclick=()=>send(button.dataset.prompt);
+});
+renderHistory();
+if(chats.length)openChat(chats[chats.length-1].id);
+if("serviceWorker"in navigator&&location.protocol.startsWith("http")){
+  window.addEventListener("load",()=>navigator.serviceWorker.register("./sw.js").catch(()=>{}));
+}
