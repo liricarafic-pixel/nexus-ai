@@ -6,6 +6,24 @@ function open(title,body){document.querySelector(".nx-overlay")?.remove();const 
 function el(tag,cls,txt){const n=document.createElement(tag);if(cls)n.className=cls;if(txt!==undefined)n.textContent=txt;return n}
 function showList(key,items,refresh){const l=el("div","nx-list");if(!items.length)l.append(el("p","nx-hint","Пока записей нет."));items.forEach(v=>{const r=el("div","nx-item"),s=el("span","",v.text),b=el("button","","Удалить");b.onclick=()=>{const a=read(key).filter(x=>x.id!==v.id);write(key,a);refresh()};r.append(s,b);l.append(r)});return l}
 function editor(kind){const key=keys[kind],title=kind==="memory"?"Память NEXUS":"База знаний";const refresh=()=>{const body=el("div","");body.append(el("p","nx-hint",kind==="memory"?"Сохраняй факты и предпочтения. Они останутся на этом устройстве.":"Сохраняй заметки и материалы проекта локально на этом устройстве."));const f=el("form","nx-form"+(kind==="knowledge"?" vertical":"")),input=el(kind==="memory"?"input":"textarea","nx-input");input.placeholder=kind==="memory"?"Например: предпочитаю короткие ответы":"Текст заметки...";input.required=true;const b=el("button","nx-btn",kind==="memory"?"Сохранить":"Добавить заметку");f.append(input,b);f.onsubmit=e=>{e.preventDefault();const a=read(key);a.push({id:id(),text:input.value.trim()});write(key,a);refresh()};body.append(f,showList(key,read(key),refresh));open(title,body)};refresh()}
-function settings(){const b=el("div","");b.append(el("p","nx-hint","История, память и база знаний хранятся в браузере на этом устройстве."));b.append(el("div","nx-status","AI-ядро пока не подключено — ответы в чате демонстрационные."));const ex=el("button","nx-btn nx-wide","Экспортировать резервную копию");ex.onclick=()=>{const data={version:"0.3",chats:read(keys.chats),memory:read(keys.memory),knowledge:read(keys.knowledge),exportedAt:new Date().toISOString()};const u=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:"application/json"}));const a=document.createElement("a");a.href=u;a.download="nexus-ai-backup.json";a.click();URL.revokeObjectURL(u)};b.append(ex);open("Настройки",b)}
+function settings(){
+ const b=el("div","");
+ const chats=read(keys.chats),memory=read(keys.memory),knowledge=read(keys.knowledge);
+ b.append(el("p","nx-hint","Локальное управление данными NEXUS AI. Всё хранится только в этом браузере на этом устройстве."));
+ b.append(el("div","nx-status","AI-ядро пока не подключено — чат в этой версии демонстрационный. Локальная память и база знаний не отправляются на сервер."));
+ const stats=el("div","nx-list");
+ [["Диалоги",chats.length],["Записи памяти",memory.length],["Материалы базы знаний",knowledge.length]].forEach(([name,count])=>stats.append(el("div","nx-item",name+": "+count)));
+ b.append(stats);
+ const ex=el("button","nx-btn nx-wide","Скачать резервную копию");
+ ex.onclick=()=>{const data={version:"0.3",chats:read(keys.chats),memory:read(keys.memory),knowledge:read(keys.knowledge),exportedAt:new Date().toISOString()};const u=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:"application/json"}));const a=document.createElement("a");a.href=u;a.download="nexus-ai-backup.json";a.click();setTimeout(()=>URL.revokeObjectURL(u),1000)};
+ b.append(ex);
+ const file=el("input","");file.type="file";file.accept=".json,application/json";file.hidden=true;
+ const im=el("button","nx-btn nx-wide","Восстановить из копии");im.onclick=()=>file.click();
+ file.onchange=async()=>{const picked=file.files&&file.files[0];if(!picked)return;try{const data=JSON.parse(await picked.text());const valid=x=>Array.isArray(x)&&x.every(v=>v&&typeof v==="object"&&typeof v.text==="string");if(!data||!valid(data.chats)||!valid(data.memory)||!valid(data.knowledge))throw new Error("invalid");if(!confirm("Заменить текущие диалоги, память и базу знаний данными из резервной копии?"))return;write(keys.chats,data.chats);write(keys.memory,data.memory);write(keys.knowledge,data.knowledge);alert("Резервная копия восстановлена.");location.reload()}catch{alert("Не удалось прочитать копию NEXUS AI.")}finally{file.value=""}};
+ b.append(im,file);
+ const clear=el("button","nx-del nx-wide","Очистить все локальные данные");
+ clear.onclick=()=>{if(!confirm("Удалить все диалоги, память и базу знаний с этого устройства? Это действие нельзя отменить."))return;Object.values(keys).forEach(k=>localStorage.removeItem(k));location.reload()};
+ b.append(clear);open("Настройки и данные",b)
+}
 $("memoryNav").onclick=()=>editor("memory");$("knowledgeNav").onclick=()=>editor("knowledge");$("settingsButton").onclick=settings;
 })();
