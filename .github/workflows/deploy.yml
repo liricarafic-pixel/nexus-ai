@@ -24,6 +24,9 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Check JavaScript syntax
+        run: node --check app.js && node --check features.js && node --check sw.js
+
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
 
